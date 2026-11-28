@@ -30,15 +30,14 @@ def send_command(command):
     print("No command response received")
 
 
-send_command("PING")
-time.sleep(1)
+try:
+    while True:
+        send_command("FORWARD")
+        time.sleep(0.5)
 
-send_command("LEFT")
-time.sleep(2)
+except KeyboardInterrupt:
+    print("Stopping test")
 
-send_command("RIGHT")
-time.sleep(2)
-
-send_command("STOP")
-
-esp32.close()
+finally:
+    send_command("STOP")
+    esp32.close()
