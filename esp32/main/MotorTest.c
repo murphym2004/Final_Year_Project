@@ -8,9 +8,11 @@
 #include "esp_log.h"
 
 #include "motors.h"
+#include "hcsr04.h"
 
 #define UART_PORT UART_NUM_0
 #define BUFFER_SIZE 128
+#define FOLLOW_DISTANCE_CM 80.0f
 
 static const char *TAG = "PI_COMM";
 
@@ -18,6 +20,8 @@ void app_main(void)
 {
     motor_gpio_init();
     both_stop();
+
+    ESP_ERROR_CHECK(hcsr04_init());
 
     uart_config_t uart_config = {
         .baud_rate = 115200,
@@ -71,8 +75,31 @@ void app_main(void)
             }
             else if (strstr((char *)data, "FORWARD") != NULL)
             {
-                both_forward();
-                uart_write_bytes(UART_PORT, "OK FORWARD\n", 11);
+                float front_distance_cm;
+
+                esp_err_t distance_result = hcsr04_read_cm(&front_distance_cm);
+
+                if (distance_result == ESP_OK)
+                {
+                    ESP_LOGI(TAG, "Front distance: %.1f cm", front_distance_cm);
+
+                    if (front_distance_cm > FOLLOW_DISTANCE_CM)
+                    {
+                        both_forward();
+                        uart_write_bytes(UART_PORT, "OK FORWARD\n", 11);
+                    }
+                    else
+                    {
+                        both_stop();
+                        uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
+                    }
+                }
+                else
+                {
+                    both_stop();
+                    ESP_LOGW(TAG, "Front distance read failed - stopping");
+                    uart_write_bytes(UART_PORT, "OK STOP\n", 8);
+                }
             }
             else if (strstr((char *)data, "REVERSE") != NULL)
             {
