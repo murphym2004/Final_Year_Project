@@ -32,7 +32,7 @@ def send_command(command):
 
 try:
     while True:
-        send_command("LEFT")
+        send_command("RIGHT")
         time.sleep(0.5)
 
 except KeyboardInterrupt:
