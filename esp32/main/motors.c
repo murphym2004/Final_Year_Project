@@ -13,8 +13,7 @@ static int track2_direction = -1;
 #define DRIVE_POWER_PERCENT 100
 #define CRUISE_POWER_PERCENT 85
 #define STEER_OUTER_POWER_PERCENT 100
-// A stopped inner track gives a sharper forward arc without reversing it.
-#define STEER_INNER_POWER_PERCENT 0
+#define STEER_INNER_POWER_PERCENT 40
 
 static void motor_power(ledc_channel_t channel, unsigned percent)
 {
