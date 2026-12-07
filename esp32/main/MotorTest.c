@@ -12,7 +12,7 @@
 
 #define UART_PORT UART_NUM_0
 #define BUFFER_SIZE 128
-#define FOLLOW_DISTANCE_CM 80.0f
+#define FOLLOW_DISTANCE_CM 50.0f
 
 static const char *TAG = "PI_COMM";
 
@@ -29,8 +29,7 @@ void app_main(void)
         .parity = UART_PARITY_DISABLE,
         .stop_bits = UART_STOP_BITS_1,
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-        .source_clk = UART_SCLK_DEFAULT
-    };
+        .source_clk = UART_SCLK_DEFAULT};
 
     ESP_ERROR_CHECK(uart_param_config(UART_PORT, &uart_config));
 
@@ -41,9 +40,7 @@ void app_main(void)
             0,
             0,
             NULL,
-            0
-        )
-    );
+            0));
 
     ESP_LOGI(TAG, "Waiting for Raspberry Pi commands...");
 
@@ -55,8 +52,7 @@ void app_main(void)
             UART_PORT,
             data,
             BUFFER_SIZE - 1,
-            pdMS_TO_TICKS(100)
-        );
+            pdMS_TO_TICKS(100));
 
         if (length > 0)
         {
@@ -72,6 +68,43 @@ void app_main(void)
             {
                 both_stop();
                 uart_write_bytes(UART_PORT, "OK STOP\n", 8);
+            }
+            else if (strstr((char *)data, "SENSORS") != NULL)
+            {
+                both_stop();
+
+                float distance;
+                esp_err_t result;
+
+                // Test front sensor
+                result = hcsr04_read_cm(&distance);
+
+                if (result == ESP_OK)
+                    ESP_LOGI(TAG, "FRONT: %.1f cm", distance);
+                else
+                    ESP_LOGW(TAG, "FRONT FAILED: %s", esp_err_to_name(result));
+
+                vTaskDelay(pdMS_TO_TICKS(60));
+
+                // Test left sensor
+                result = hcsr04_read_left_cm(&distance);
+
+                if (result == ESP_OK)
+                    ESP_LOGI(TAG, "LEFT: %.1f cm", distance);
+                else
+                    ESP_LOGW(TAG, "LEFT FAILED: %s", esp_err_to_name(result));
+
+                vTaskDelay(pdMS_TO_TICKS(60));
+
+                // Test right sensor
+                result = hcsr04_read_right_cm(&distance);
+
+                if (result == ESP_OK)
+                    ESP_LOGI(TAG, "RIGHT: %.1f cm", distance);
+                else
+                    ESP_LOGW(TAG, "RIGHT FAILED: %s", esp_err_to_name(result));
+
+                uart_write_bytes(UART_PORT, "OK SENSORS\n", 11);
             }
             else if (strstr((char *)data, "FORWARD") != NULL)
             {
@@ -106,7 +139,7 @@ void app_main(void)
                 both_reverse();
                 uart_write_bytes(UART_PORT, "OK REVERSE\n", 11);
             }
-           else if (strstr((char *)data, "LEFT") != NULL)
+            else if (strstr((char *)data, "LEFT") != NULL)
             {
                 steer_left();
                 uart_write_bytes(UART_PORT, "OK LEFT\n", 8);
@@ -120,7 +153,6 @@ void app_main(void)
             {
                 uart_write_bytes(UART_PORT, "UNKNOWN COMMAND\n", 16);
             }
-            
         }
     }
 }
