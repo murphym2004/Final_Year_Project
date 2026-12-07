@@ -13,7 +13,7 @@
 #define UART_PORT UART_NUM_0
 #define BUFFER_SIZE 128
 #define FOLLOW_DISTANCE_CM 50.0f
-
+#define SIDE_STOP_DISTANCE_CM 25.0f
 static const char *TAG = "PI_COMM";
 
 void app_main(void)
@@ -141,13 +141,41 @@ void app_main(void)
             }
             else if (strstr((char *)data, "LEFT") != NULL)
             {
-                steer_left();
-                uart_write_bytes(UART_PORT, "OK LEFT\n", 8);
+                float left_distance_cm;
+
+                esp_err_t result = hcsr04_read_left_cm(&left_distance_cm);
+
+                if (result == ESP_OK &&
+                    left_distance_cm > SIDE_STOP_DISTANCE_CM)
+                {
+                    steer_left();
+                    uart_write_bytes(UART_PORT, "OK LEFT\n", 8);
+                }
+                else
+                {
+                    both_stop();
+                    ESP_LOGW(TAG, "LEFT blocked - wall or sensor error");
+                    uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
+                }
             }
             else if (strstr((char *)data, "RIGHT") != NULL)
             {
-                steer_right();
-                uart_write_bytes(UART_PORT, "OK RIGHT\n", 9);
+                float right_distance_cm;
+
+                esp_err_t result = hcsr04_read_right_cm(&right_distance_cm);
+
+                if (result == ESP_OK &&
+                    right_distance_cm > SIDE_STOP_DISTANCE_CM)
+                {
+                    steer_right();
+                    uart_write_bytes(UART_PORT, "OK RIGHT\n", 9);
+                }
+                else
+                {
+                    both_stop();
+                    ESP_LOGW(TAG, "RIGHT blocked - wall or sensor error");
+                    uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
+                }
             }
             else
             {
