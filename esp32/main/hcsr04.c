@@ -12,9 +12,11 @@
 #define rightTRIG_PIN GPIO_NUM_4 //right is purple wire
 #define rightECHO_PIN GPIO_NUM_16
 
+    // Maximum time to wait for each echo transition (30 ms)
     #define TIMEOUT_US 30000
 static bool initialized;
 
+// Configure the three sensors; called when the ESP32 starts in MotorTest.c or main.c
 esp_err_t hcsr04_init(void)
 {
     initialized = false;
@@ -34,6 +36,7 @@ esp_err_t hcsr04_init(void)
     if (err != ESP_OK) return err;
     err = gpio_set_level(rightTRIG_PIN, 0);
     if (err != ESP_OK) return err;
+    // Set the echo pins as inputs to receive the returning pulse
     config.pin_bit_mask = (1ULL << ECHO_PIN) | (1ULL << leftECHO_PIN) |
                           (1ULL << rightECHO_PIN);
     config.mode = GPIO_MODE_INPUT;
@@ -42,18 +45,21 @@ esp_err_t hcsr04_init(void)
     return err;
 }
 
+// Front distance reading used for following and obstacle avoidance
 esp_err_t hcsr04_read_cm(float *distance_cm)
 {
     if (distance_cm == NULL) return ESP_ERR_INVALID_ARG;
     if (!initialized) return ESP_ERR_INVALID_STATE;
     if (gpio_get_level(ECHO_PIN)) return ESP_ERR_INVALID_STATE;
 
+    // Send a 10 microsecond trigger pulse to the sensor
     gpio_set_level(TRIG_PIN, 0);
     esp_rom_delay_us(2);
     gpio_set_level(TRIG_PIN, 1);
     esp_rom_delay_us(10);
     gpio_set_level(TRIG_PIN, 0);
 
+    // Wait for the echo to start, then measure its duration with a timeout
     int64_t deadline = esp_timer_get_time() + TIMEOUT_US;
     while (!gpio_get_level(ECHO_PIN)) {
         if (esp_timer_get_time() >= deadline) return ESP_ERR_TIMEOUT;
@@ -67,6 +73,7 @@ esp_err_t hcsr04_read_cm(float *distance_cm)
     return ESP_OK;
 }
 
+// Left sensor uses the same measurement process for left clearance
 esp_err_t hcsr04_read_left_cm(float *distance_cm)
 {
     if (distance_cm == NULL) return ESP_ERR_INVALID_ARG;
@@ -92,6 +99,7 @@ esp_err_t hcsr04_read_left_cm(float *distance_cm)
     return ESP_OK;
 }
 
+// Right sensor uses the same measurement process for right clearance
 esp_err_t hcsr04_read_right_cm(float *distance_cm)
 {
     if (distance_cm == NULL) return ESP_ERR_INVALID_ARG;
