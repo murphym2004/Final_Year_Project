@@ -6,7 +6,7 @@
 
 #include "driver/uart.h"
 #include "esp_log.h"
-
+#include "esp_timer.h"
 #include "motors.h"
 #include "hcsr04.h"
 
@@ -14,6 +14,13 @@
 #define BUFFER_SIZE 128
 #define FOLLOW_DISTANCE_CM 50.0f
 #define SIDE_STOP_DISTANCE_CM 25.0f
+#define COMMAND_TIMEOUT_US 1000000LL
+#define ROAM_FRONT_DISTANCE_CM 50.0f
+#define ROAM_PIVOT_CLEARANCE_CM 40.0f
+#define ROAM_MIN_FRONT_CM 20.0f
+#define ROAM_SIDE_DISTANCE_CM 40.0f
+#define ROAM_REVERSE_DISTANCE_CM 35.0f
+#define ROAM_REVERSE_TIME_MS 200
 static const char *TAG = "PI_COMM";
 
 void app_main(void)
@@ -45,6 +52,8 @@ void app_main(void)
     ESP_LOGI(TAG, "Waiting for Raspberry Pi commands...");
 
     uint8_t data[BUFFER_SIZE];
+    int64_t last_motion_command_us = 0;
+    int roam_reverse_used = 0;
 
     while (1)
     {
@@ -54,6 +63,14 @@ void app_main(void)
             BUFFER_SIZE - 1,
             pdMS_TO_TICKS(100));
 
+        if (last_motion_command_us != 0 &&
+            esp_timer_get_time() - last_motion_command_us >= COMMAND_TIMEOUT_US)
+        {
+            both_stop();
+            last_motion_command_us = 0;
+
+            ESP_LOGW(TAG, "Communication timeout - stopping robot");
+        }
         if (length > 0)
         {
             data[length] = '\0';
@@ -67,11 +84,13 @@ void app_main(void)
             else if (strstr((char *)data, "STOP") != NULL)
             {
                 both_stop();
+                last_motion_command_us = 0;
                 uart_write_bytes(UART_PORT, "OK STOP\n", 8);
             }
             else if (strstr((char *)data, "SENSORS") != NULL)
             {
                 both_stop();
+                last_motion_command_us = 0;
 
                 float distance;
                 esp_err_t result;
@@ -106,6 +125,134 @@ void app_main(void)
 
                 uart_write_bytes(UART_PORT, "OK SENSORS\n", 11);
             }
+            else if (strstr((char *)data, "ROAM") != NULL)
+            {
+                float front_distance_cm;
+                float left_distance_cm;
+                float right_distance_cm;
+
+                // Read all three ultrasonic sensors
+                esp_err_t front_result = hcsr04_read_cm(&front_distance_cm);
+
+                vTaskDelay(pdMS_TO_TICKS(60));
+
+                esp_err_t left_result = hcsr04_read_left_cm(&left_distance_cm);
+
+                vTaskDelay(pdMS_TO_TICKS(60));
+
+                esp_err_t right_result = hcsr04_read_right_cm(&right_distance_cm);
+
+                // Stop if any sensor reading fails
+                if (front_result != ESP_OK ||
+                    left_result != ESP_OK ||
+                    right_result != ESP_OK)
+                {
+                    both_stop();
+                    last_motion_command_us = 0;
+
+                    ESP_LOGW(TAG, "ROAM blocked - sensor error");
+                    uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
+                }
+                else
+                {
+                    ESP_LOGI(TAG, "ROAM: Front %.1f Left %.1f Right %.1f",
+                             front_distance_cm,
+                             left_distance_cm,
+                             right_distance_cm);
+                    // Allow another reverse attempt once the path is clear
+                    if (front_distance_cm > ROAM_FRONT_DISTANCE_CM &&
+                        left_distance_cm > ROAM_SIDE_DISTANCE_CM &&
+                        right_distance_cm > ROAM_SIDE_DISTANCE_CM)
+                    {
+                        roam_reverse_used = 0;
+                    }
+                    // Front obstacle
+                    if (front_distance_cm <= ROAM_FRONT_DISTANCE_CM)
+                    {
+                        both_stop();
+                        last_motion_command_us = 0;
+
+                        if (front_distance_cm > ROAM_MIN_FRONT_CM &&
+                            left_distance_cm > ROAM_PIVOT_CLEARANCE_CM &&
+                            right_distance_cm > ROAM_PIVOT_CLEARANCE_CM)
+                        {
+                            if (left_distance_cm >= right_distance_cm)
+                            {
+                                turn_left();
+                                ESP_LOGI(TAG, "ROAM: Pivot left");
+                            }
+                            else
+                            {
+                                turn_right();
+                                ESP_LOGI(TAG, "ROAM: Pivot right");
+                            }
+
+                            // Short correction before checking again
+                            vTaskDelay(pdMS_TO_TICKS(100));
+                            both_stop();
+                        }
+                        else
+                        {
+                            if (!roam_reverse_used &&
+                                front_distance_cm <= ROAM_REVERSE_DISTANCE_CM)
+                            {
+                                roam_reverse_used = 1;
+
+                                ESP_LOGI(TAG, "ROAM: Reversing from obstacle");
+
+                                both_reverse();
+
+                                vTaskDelay(pdMS_TO_TICKS(ROAM_REVERSE_TIME_MS));
+
+                                both_stop();
+                                last_motion_command_us = 0;
+                            }
+                            else
+                            {
+                                ESP_LOGW(TAG, "ROAM: Insufficient turning clearance");
+                            }
+                        }
+                    }
+
+                    // Both sides blocked
+                    // Both sides blocked
+                    else if (left_distance_cm <= ROAM_SIDE_DISTANCE_CM &&
+                             right_distance_cm <= ROAM_SIDE_DISTANCE_CM)
+                    {
+                        both_stop();
+                        last_motion_command_us = 0;
+                    }
+
+                    // Wall on the left - steer right
+                    else if (left_distance_cm <= ROAM_SIDE_DISTANCE_CM)
+                    {
+                        steer_right();
+                        last_motion_command_us = esp_timer_get_time();
+
+                        ESP_LOGI(TAG, "ROAM: Avoiding left wall");
+                    }
+
+                    // Wall on the right - steer left
+                    else if (right_distance_cm <= ROAM_SIDE_DISTANCE_CM)
+                    {
+                        steer_left();
+                        last_motion_command_us = esp_timer_get_time();
+
+                        ESP_LOGI(TAG, "ROAM: Avoiding right wall");
+                    }
+
+                    // Path clear
+                    else
+                    {
+                        both_forward();
+                        last_motion_command_us = esp_timer_get_time();
+
+                        ESP_LOGI(TAG, "ROAM: Moving forward");
+                    }
+
+                    uart_write_bytes(UART_PORT, "OK ROAM\n", 8);
+                }
+            }
             else if (strstr((char *)data, "FORWARD") != NULL)
             {
                 float front_distance_cm;
@@ -119,17 +266,20 @@ void app_main(void)
                     if (front_distance_cm > FOLLOW_DISTANCE_CM)
                     {
                         both_forward();
+                        last_motion_command_us = esp_timer_get_time();
                         uart_write_bytes(UART_PORT, "OK FORWARD\n", 11);
                     }
                     else
                     {
                         both_stop();
+                        last_motion_command_us = 0;
                         uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
                     }
                 }
                 else
                 {
                     both_stop();
+                    last_motion_command_us = 0;
                     ESP_LOGW(TAG, "Front distance read failed - stopping");
                     uart_write_bytes(UART_PORT, "OK STOP\n", 8);
                 }
@@ -138,6 +288,7 @@ void app_main(void)
             {
                 both_reverse();
                 uart_write_bytes(UART_PORT, "OK REVERSE\n", 11);
+                last_motion_command_us = esp_timer_get_time();
             }
             else if (strstr((char *)data, "LEFT") != NULL)
             {
@@ -150,10 +301,12 @@ void app_main(void)
                 {
                     steer_left();
                     uart_write_bytes(UART_PORT, "OK LEFT\n", 8);
+                    last_motion_command_us = esp_timer_get_time();
                 }
                 else
                 {
                     both_stop();
+                    last_motion_command_us = 0;
                     ESP_LOGW(TAG, "LEFT blocked - wall or sensor error");
                     uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
                 }
@@ -169,10 +322,12 @@ void app_main(void)
                 {
                     steer_right();
                     uart_write_bytes(UART_PORT, "OK RIGHT\n", 9);
+                    last_motion_command_us = esp_timer_get_time();
                 }
                 else
                 {
                     both_stop();
+                    last_motion_command_us = 0;
                     ESP_LOGW(TAG, "RIGHT blocked - wall or sensor error");
                     uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
                 }
