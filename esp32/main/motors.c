@@ -7,7 +7,8 @@
 
 static const char *TAG = "MOTOR_TEST";//for logging information about the motor test
 // Stores previous track directions to detect a direction change in drive_tracks
-static int track1_direction = -1;
+//remebers last direction so current dosent spike pauses to drop power before next reverse
+static int track1_direction = -1;//-1 nothing set yet
 static int track2_direction = -1;
 
 // PWM power percentages used for driving and steering (not measured motor speed).
@@ -19,10 +20,10 @@ static int track2_direction = -1;
 // Sets PWM power for a motor; used by drive_tracks and the stop functions
 static void motor_power(ledc_channel_t channel, unsigned percent)
 {
-    if (percent > 100) percent = 100;
-    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, channel,
-                                 percent * 256 / 100));
-    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, channel));
+    if (percent > 100) 
+        percent = 100;
+    ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, channel,percent * 256 / 100));//checks if duty is set 
+    ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, channel));//checks if duty is updated
 }
 
 // Sets direction and power for both tracks (used by movement functions below)
@@ -30,23 +31,23 @@ static void drive_tracks(int motor1_reverse, int motor2_reverse,
                          unsigned motor1_power, unsigned motor2_power)
 {
     // Remove drive power before changing either track's direction.
-    if (track1_direction != motor1_reverse ||
-        track2_direction != motor2_reverse) {
+    if (track1_direction != motor1_reverse || track2_direction != motor2_reverse) 
+    {
         motor_power(LEDC_CHANNEL_0, 0);
         motor_power(LEDC_CHANNEL_1, 0);
-        vTaskDelay(pdMS_TO_TICKS(50));
+        vTaskDelay(pdMS_TO_TICKS(50));//delay to stop spike in current
     }
-    gpio_set_level(MOTOR1_DIR, motor1_reverse);
+    gpio_set_level(MOTOR1_DIR, motor1_reverse);//sets new direction
     gpio_set_level(MOTOR2_DIR, motor2_reverse);
-    track1_direction = motor1_reverse;
+    track1_direction = motor1_reverse;//stores new value
     track2_direction = motor2_reverse;
-    motor_power(LEDC_CHANNEL_0, motor1_power);
+    motor_power(LEDC_CHANNEL_0, motor1_power);//turns motors back on
     motor_power(LEDC_CHANNEL_1, motor2_power);
 }
 
 void motor_gpio_init(void)//function to initialize the GPIO pins for motor control
 {
-    track1_direction = track2_direction = -1;
+    track1_direction = track2_direction = -1;//no direction set yet
     gpio_config_t io_conf = {
         .pin_bit_mask =
             (1ULL << MOTOR1_ENABLE) |//for enabling motor 1
@@ -62,19 +63,21 @@ void motor_gpio_init(void)//function to initialize the GPIO pins for motor contr
 
     gpio_config(&io_conf);//configure the GPIO pins with the specified settings
 
-    // Start with motors stopped
+    // Start with motors stopped for clean start
     gpio_set_level(MOTOR1_ENABLE, 0);//set motor 1 enable pin to low (stop motor 1)
     gpio_set_level(MOTOR2_ENABLE, 0);//set motor 2 enable pin to low (stop motor 2)
 
     // Route PWM to the existing enable pins, starting with both motors off.
+    //sets pwm freq and resolution standard esp config
     ledc_timer_config_t timer = {
-        .speed_mode = LEDC_LOW_SPEED_MODE,
-        .duty_resolution = LEDC_TIMER_8_BIT,
+        .speed_mode = LEDC_LOW_SPEED_MODE,//low speed updates
+        .duty_resolution = LEDC_TIMER_8_BIT,//256 possible pwm levels
         .timer_num = LEDC_TIMER_0,
-        .freq_hz = 1000,
+        .freq_hz = 1000,//1 cycle every milisecond
         .clk_cfg = LEDC_AUTO_CLK,
     };
     ESP_ERROR_CHECK(ledc_timer_config(&timer));
+    //sets pwm output 
     ledc_channel_config_t channel = {
         .gpio_num = MOTOR1_ENABLE,
         .speed_mode = LEDC_LOW_SPEED_MODE,
@@ -84,7 +87,7 @@ void motor_gpio_init(void)//function to initialize the GPIO pins for motor contr
         .duty = 0,
         .hpoint = 0,
     };
-    ESP_ERROR_CHECK(ledc_channel_config(&channel));
+    ESP_ERROR_CHECK(ledc_channel_config(&channel));//applys channel settings 
     channel.gpio_num = MOTOR2_ENABLE;
     channel.channel = LEDC_CHANNEL_1;
     ESP_ERROR_CHECK(ledc_channel_config(&channel));

@@ -8,19 +8,19 @@ from picamera2 import Picamera2# used for capturing video feed from the Raspberr
 
 # Initialize the camera 
 cap = Picamera2()# creates camera object
-config = cap.create_preview_configuration(main={"format": "BGR888", "size": (320, 240)}, buffer_count=2, queue=False)#allocates 2 frame buffers #waits for new frame instead of using last frame 
+config = cap.create_preview_configuration(main={"format": "BGR888", "size": (320, 240)}, buffer_count=2, queue=False)#allocates 2 frame buffers to store frames in memory #waits for new frame instead of using last frame 
 cap.configure(config)# applies configuration to the camera object
 cap.start()# starts the camera capture
 
-model = YOLO('yolov8n_ncnn_model')# loads the YOLO model for person detection
+model = YOLO('yolov8n_ncnn_model')# ncnn optimised model # loads the YOLO model for person detection
 
 
 with open('classes.txt', 'r') as f:# opens the classes file and reads the class names
     classNames = f.read().splitlines()# splits the class names into a list 
 
-previous_center_y = None#stores previous center y coordinate of the detected person to calculate downward movement
-possible_fall = False#stores whether a possible fall has been detected
-fall_start_time = None#stores the time when a possible fall was first detected
+previous_center_y = None    #stores previous center y coordinate of the detected person to calculate downward movement
+possible_fall = False   #stores whether a possible fall has been detected
+fall_start_time = None  #stores the time when a possible fall was first detected
 
 # Initialize serial communication with the ESP32
 esp32 = serial.Serial(
@@ -36,7 +36,7 @@ last_command = None
 last_command_time = 0
 # Used to decide when to roam if the person is lost
 last_seen_time = None
-PERSON_LOST_TIMEOUT = 1.0
+PERSON_LOST_TIMEOUT = 1.0# 1 sec wait to stop unnesacery switching between follow and roam
 
 # Sends movement commands to MotorTest.c on the ESP32
 def send_command(command):
@@ -44,36 +44,37 @@ def send_command(command):
 
     current_time = time.monotonic()
 
-    # Avoid sending the same command again within 0.25 seconds
+    # Avoid sending the same command again within 0.25 seconds 
     if command == last_command:
         if current_time - last_command_time < 0.25:
             return
 
     print("Sending command:", command)
-    esp32.write((command + '\n').encode())
+    esp32.write((command + '\n').encode())# encode converts python to bytes 
 
+    # updated variable for next command
     last_command = command
     last_command_time = current_time
 
 while True:
-    frame = cap.capture_array()
+    frame = cap.capture_array()# captures 1 frames a a numpy array
     if frame is None:
         print("Could not read from the camera.")
         break
 
 
     # Detect people only (class 0) with a confidence threshold of 50%
-    results = model(frame, classes=[0], conf=0.5,imgsz=320)
+    results = model(frame, classes=[0], conf=0.5,imgsz=320)# 320 target image size
 
 
-    annotated_frame = results[0].plot(labels=False)
+    annotated_frame = results[0].plot(labels=False)# creates image with bounding boxes
 
     person_detected = False
-    for info in results:
-        for box in info.boxes:
+    for info in results:        # loops detection result
+        for box in info.boxes:  # loops detected bounding box
 
             person_detected = True
-            last_seen_time = time.monotonic()
+            last_seen_time = time.monotonic()# records last seen time
 
             # Get the bounding box coordinates and calculate its size
             x1, y1, x2, y2 = box.xyxy[0]
@@ -82,7 +83,7 @@ while True:
             width = x2 - x1
             height = y2 - y1
 
-            center_y = (y1 + y2) / 2
+            center_y = (y1 + y2) / 2 # calulates vertical midpoint
 
             # Compare the person's centre with the frame centre for follow-me movement
             person_centre_x = (x1 + x2) / 2
@@ -106,9 +107,9 @@ while True:
             print("Person position:", person_position)
 
             # Calculate width-to-height ratio to check if the box is wider than tall
-            if height > 0:
+            if height > 0:# checks the height value 
                 aspect_ratio = width / height
-            else:
+            else:# no value no box sets to 0 avoiding crash
                 aspect_ratio = 0
 
             # Calculate downward movement using the previous centre Y coordinate
@@ -149,10 +150,10 @@ while True:
 
 
             # Get the confidence percentage and class name for the video label
-            confidence = float(box.conf[0])
-            confidence_percentage = math.ceil(confidence * 100)
-            class_id = int(box.cls[0])
-            class_name = classNames[class_id]
+            confidence = float(box.conf[0])# retrieves confidence score
+            confidence_percentage = math.ceil(confidence * 100)# makes into percent
+            class_id = int(box.cls[0])# retireves corresponding class
+            class_name = classNames[class_id]# checks class 0 and give it its name which its person
 
 
             # Draw the bounding box and label for confidence above 50%
@@ -168,8 +169,8 @@ while True:
 
                 cvzone.putTextRect(
                     annotated_frame,
-                    f'{class_name} {confidence_percentage}%',
-                    (max(0, x1), max(35, y1)),
+                    f'{class_name} {confidence_percentage}%',# f string allows variables to be inserted directly
+                    (max(0, x1), max(35, y1)),# prevents the text from being cuttoff on the top
                     scale=0.8,
                     thickness=1,
                     offset=3

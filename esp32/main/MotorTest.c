@@ -32,7 +32,7 @@ void app_main(void)
     motor_gpio_init();
     both_stop();
 
-    ESP_ERROR_CHECK(hcsr04_init());
+    ESP_ERROR_CHECK(hcsr04_init());//checks config for errors
 
     // Set up UART to match the Raspberry Pi serial settings
     uart_config_t uart_config = {
@@ -42,7 +42,7 @@ void app_main(void)
         .stop_bits = UART_STOP_BITS_1,
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT};
-
+//checks if uart config is succesfull
     ESP_ERROR_CHECK(uart_param_config(UART_PORT, &uart_config));
 
     ESP_ERROR_CHECK(
@@ -66,8 +66,8 @@ void app_main(void)
         int length = uart_read_bytes(
             UART_PORT,
             data,
-            BUFFER_SIZE - 1,
-            pdMS_TO_TICKS(100));
+            BUFFER_SIZE - 1,//reads 127 bytes
+            pdMS_TO_TICKS(100));//100 ms to wait for incoming data
 
         // Stop if no movement command has refreshed the timer for 1 second
         if (last_motion_command_us != 0 &&
@@ -102,11 +102,11 @@ void app_main(void)
                 both_stop();
                 last_motion_command_us = 0;
 
-                float distance;
-                esp_err_t result;
+                float distance//stores distance
+                esp_err_t result;//error status 
 
                 // Test front sensor
-                result = hcsr04_read_cm(&distance);
+                result = hcsr04_read_cm(&distance);//result stores error status//&distance -memory address
 
                 if (result == ESP_OK)
                     ESP_LOGI(TAG, "FRONT: %.1f cm", distance);
