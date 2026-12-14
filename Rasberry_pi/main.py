@@ -1,36 +1,40 @@
-import cv2
-import cvzone
-import math
-import time
-import serial
-from ultralytics import YOLO
-from picamera2 import Picamera2
+import cv2 # shows camera window and drwaing text overlay on video feed
+import cvzone # helps to draw bounding boxes and text on the video feed
+import math # used for rounding confidence percxentage to nearest whole number
+import time # used for delays and timers 
+import serial# used for serial communication with the ESP32 
+from ultralytics import YOLO# used for person detection using the YOLO model
+from picamera2 import Picamera2# used for capturing video feed from the Raspberry Pi camera
 
-cap = Picamera2()
-config = cap.create_preview_configuration(main={"format": "BGR888", "size": (320, 240)}, buffer_count=2, queue=False)
-cap.configure(config)
-cap.start()
+# Initialize the camera 
+cap = Picamera2()#craetes camera object
+config = cap.create_preview_configuration(main={"format": "BGR888", "size": (320, 240)}, buffer_count=2, queue=False)#allocates 2 frame buffers #waits for new frame instead of using last frame 
+cap.configure(config)# applies configuration to the camera object
+cap.start()# starts the camera capture
 
-model = YOLO('yolov8n_ncnn_model')
+model = YOLO('yolov8n_ncnn_model')# loads the YOLO model for person detection
 
 
-with open('classes.txt', 'r') as f:
-    classNames = f.read().splitlines()
+with open('classes.txt', 'r') as f:# opens the classes file and reads the class names
+    classNames = f.read().splitlines()# splits the class names into a list 
 
-previous_center_y = None
-possible_fall = False
-fall_start_time = None
+previous_center_y = None#stores previous center y coordinate of the detected person to calculate downward movement
+possible_fall = False#stores whether a possible fall has been detected
+fall_start_time = None#stores the time when a possible fall was first detected
 
+# Initialize serial communication with the ESP32
 esp32 = serial.Serial(
     '/dev/ttyUSB0',
     115200,
     timeout=0.2
 )
 
-time.sleep(2)
+time.sleep(2)# Wait for the esp32 serial connection to establish
 
 last_command = None
 last_command_time = 0
+last_seen_time = None
+PERSON_LOST_TIMEOUT = 1.0
 
 def send_command(command):
     global last_command, last_command_time
@@ -64,6 +68,7 @@ while True:
         for box in info.boxes:
 
             person_detected = True
+            last_seen_time = time.monotonic()
 
             x1, y1, x2, y2 = box.xyxy[0]
             x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
@@ -88,18 +93,6 @@ while True:
 
             else:
                 person_position = "CENTRE"
-
-
-
-            if person_position == "LEFT":
-                send_command("LEFT")
-
-            elif person_position == "RIGHT":
-                send_command("RIGHT")
-
-            elif person_position == "CENTRE":
-                send_command("FORWARD")
-
 
             print("Person centre:", person_centre_x)
             print("Frame centre:", frame_centre_x)
@@ -168,9 +161,30 @@ while True:
                     offset=3
                 )
 
-        if not person_detected:
-            print("Person lost - stopping robot")
-            send_command("STOP")
+    
+
+    if possible_fall:
+        send_command("STOP")
+
+    elif person_detected:
+        if person_position == "LEFT":
+
+            send_command("LEFT")
+
+        elif person_position == "RIGHT":
+            send_command("RIGHT")
+
+        elif person_position == "CENTRE":
+            send_command("FORWARD")
+
+    elif last_seen_time is None:
+        send_command("ROAM")
+
+    elif time.monotonic() - last_seen_time >= PERSON_LOST_TIMEOUT:
+        send_command("ROAM")
+
+    else:
+        send_command("STOP")
 
     cv2.imshow("YOLO Camera", annotated_frame)
 
@@ -178,6 +192,8 @@ while True:
     if cv2.waitKey(1) & 0xFF == ord('q'):
         break
 
+esp32.write(b'STOP\n')
+esp32.flush()
 
 cap.stop()
 esp32.close()
