@@ -8,18 +8,22 @@
 
 static const char *TAG = "ROBOT";
 
+// Distance limits for stopping and resuming movement during standalone roaming
 #define FRONT_STOP_CM 35.0f
 #define FRONT_CLEAR_CM 45.0f
 #define SIDE_STOP_CM 40.0f
 #define SIDE_CLEAR_CM 48.0f
+// Maximum age of a sensor reading and minimum side steering time
 #define SENSOR_MAX_AGE_US 1000000LL
 #define MIN_STEERING_US 500000LL
 
 enum { FRONT, LEFT, RIGHT };
 enum { STRAIGHT, STEER_LEFT, STEER_RIGHT };
 
+// Standalone obstacle avoidance; MotorTest.c is selected in the current CMakeLists.txt
 void app_main(void)
 {
+    // Initialise motor control in motors.c and sensors in hcsr04.c
     motor_gpio_init();
     ESP_ERROR_CHECK(hcsr04_init());
 

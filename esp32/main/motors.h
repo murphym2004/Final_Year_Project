@@ -6,6 +6,7 @@
 #define MOTOR2_ENABLE 27//for enabling motor 2
 #define MOTOR2_DIR    14//for setting direction of motor 2
 
+// Motor functions defined in motors.c and called from MotorTest.c and main.c
 void motor_gpio_init(void);
 
 void motor1_forward(void);
@@ -25,6 +26,6 @@ void both_stop(void);
 void turn_left(void);
 void turn_right(void);
 
-// Forward curves: outside track forward, inside track stopped.
+// Forward curves: outside track at 100% power, inside track at 40%.
 void steer_left(void);
 void steer_right(void);
