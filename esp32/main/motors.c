@@ -6,15 +6,17 @@
 #include "freertos/task.h"
 
 static const char *TAG = "MOTOR_TEST";//for logging information about the motor test
+// Stores previous track directions to detect a direction change in drive_tracks
 static int track1_direction = -1;
 static int track2_direction = -1;
 
-// PWM power percentages; these are not measured wheel speeds.
+// PWM power percentages used for driving and steering (not measured motor speed).
 #define DRIVE_POWER_PERCENT 100
 #define CRUISE_POWER_PERCENT 85
 #define STEER_OUTER_POWER_PERCENT 100
 #define STEER_INNER_POWER_PERCENT 40
 
+// Sets PWM power for a motor; used by drive_tracks and the stop functions
 static void motor_power(ledc_channel_t channel, unsigned percent)
 {
     if (percent > 100) percent = 100;
@@ -23,6 +25,7 @@ static void motor_power(ledc_channel_t channel, unsigned percent)
     ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, channel));
 }
 
+// Sets direction and power for both tracks (used by movement functions below)
 static void drive_tracks(int motor1_reverse, int motor2_reverse,
                          unsigned motor1_power, unsigned motor2_power)
 {
@@ -87,6 +90,7 @@ void motor_gpio_init(void)//function to initialize the GPIO pins for motor contr
     ESP_ERROR_CHECK(ledc_channel_config(&channel));
 }
 
+// Pivot turns used for front obstacle avoidance in MotorTest.c and main.c
 void turn_left(void)
 {
     // Swapped motor mapping: motor 1 left reverse, motor 2 right forward.
@@ -98,6 +102,7 @@ void turn_right(void)
     drive_tracks(0, 1, DRIVE_POWER_PERCENT, DRIVE_POWER_PERCENT);
 }
 
+// Steer by reducing power to the inside track (used for follow-me and roaming)
 void steer_left(void)
 {
     drive_tracks(0, 0, STEER_INNER_POWER_PERCENT, STEER_OUTER_POWER_PERCENT);
