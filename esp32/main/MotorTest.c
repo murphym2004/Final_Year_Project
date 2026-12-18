@@ -13,7 +13,7 @@
 // Serial settings used to communicate with main.py and serialM.py on the Pi
 #define UART_PORT UART_NUM_0
 #define BUFFER_SIZE 128
-#define FOLLOW_DISTANCE_CM 120.0f
+#define FOLLOW_DISTANCE_CM 0.0f
 #define SIDE_STOP_DISTANCE_CM 25.0f
 #define COMMAND_TIMEOUT_US 1000000LL
 // Distance limits and reverse timing used in the ROAM block below
@@ -53,9 +53,13 @@ void app_main(void)
             NULL,
             0));
 
-    ESP_LOGI(TAG, "Waiting for Raspberry Pi commands...");
+    ESP_LOGI(TAG, "PWM firmware ready");
 
     uint8_t data[BUFFER_SIZE];
+    uint8_t received_byte;
+    int command_length = 0;
+    int discard_command = 0;
+
     int64_t last_motion_command_us = 0;
     int roam_reverse_used = 0;
 
@@ -64,8 +68,8 @@ void app_main(void)
         // Read incoming commands from the Pi
         int length = uart_read_bytes(
             UART_PORT,
-            data,
-            BUFFER_SIZE - 1,//reads 127 bytes
+            &received_byte,
+            1,
             pdMS_TO_TICKS(100));//100 ms to wait for incoming data
 
         // Stop if no movement command has refreshed the timer for 1 second
@@ -77,10 +81,44 @@ void app_main(void)
 
             ESP_LOGW(TAG, "Communication timeout - stopping robot");
         }
-        if (length > 0)
+       if (length <= 0)
+    continue;
+
+// Collect characters until a complete command arrives
+        if (received_byte != '\n')
         {
-            // Terminate the received data so it can be checked for commands
-            data[length] = '\0';
+            if (!discard_command)
+            {
+                if (command_length < BUFFER_SIZE - 1 &&
+                    received_byte >= 32 && received_byte <= 126)
+                {
+                    data[command_length++] = received_byte;
+                }
+                else
+                {
+                    discard_command = 1;
+                    command_length = 0;
+                    both_stop();
+                    last_motion_command_us = 0;
+                }
+            }
+
+            continue;
+        }
+
+        if (discard_command)
+        {
+            discard_command = 0;
+            command_length = 0;
+            continue;
+        }
+
+        // Complete the command string
+        data[command_length] = '\0';
+        command_length = 0;
+
+        if (data[0] != '\0')
+        {
 
             ESP_LOGI(TAG, "Received: %s", data);
 
@@ -89,11 +127,82 @@ void app_main(void)
             {
                 uart_write_bytes(UART_PORT, "PONG\n", 5);
             }
-            else if (strstr((char *)data, "STOP") != NULL)
+            else if (strcmp((char *)data, "STOP") == 0)
             {
                 both_stop();
                 last_motion_command_us = 0;
                 uart_write_bytes(UART_PORT, "OK STOP\n", 8);
+            }
+            else if (strncmp((char *)data, "PWM:", 4) == 0)
+            {
+                unsigned left_power;
+                unsigned right_power;
+                char extra;
+
+                if (sscanf((char *)data, "PWM:%3u,%3u%c",
+                        &left_power, &right_power, &extra) != 2 ||
+                    left_power > 100 || right_power > 100)
+                {
+                    both_stop();
+                    last_motion_command_us = 0;
+
+                    ESP_LOGW(TAG, "Invalid PWM command");
+                    uart_write_bytes(UART_PORT, "ERR PWM\n", 8);
+                }
+                else
+                {
+                    float front_distance_cm = 0;
+                    float left_distance_cm = 0;
+                    float right_distance_cm = 0;
+
+                    // Read all three ultrasonic sensors
+                    esp_err_t front_result =
+                        hcsr04_read_cm(&front_distance_cm);
+
+                    vTaskDelay(pdMS_TO_TICKS(60));
+
+                    esp_err_t left_result =
+                        hcsr04_read_left_cm(&left_distance_cm);
+
+                    vTaskDelay(pdMS_TO_TICKS(60));
+
+                    esp_err_t right_result =
+                        hcsr04_read_right_cm(&right_distance_cm);
+                        ESP_LOGI(TAG,
+                                "PWM sensors: Front %.1f (%s), Left %.1f (%s), Right %.1f (%s)",
+                                front_distance_cm, esp_err_to_name(front_result),
+                                left_distance_cm, esp_err_to_name(left_result),
+                                right_distance_cm, esp_err_to_name(right_result));
+
+                                
+                    // Check sensor readings and available clearance
+                    if (front_result == ESP_OK &&
+                        left_result == ESP_OK &&
+                        right_result == ESP_OK &&
+                        front_distance_cm > FOLLOW_DISTANCE_CM &&
+                        left_distance_cm > SIDE_STOP_DISTANCE_CM &&
+                        right_distance_cm > SIDE_STOP_DISTANCE_CM &&
+                        (left_power > 0 || right_power > 0))
+                    {
+                        drive_forward_pwm(left_power, right_power);
+
+                        last_motion_command_us = esp_timer_get_time();
+
+                        ESP_LOGI(TAG, "PWM: Left %u%% Right %u%%",
+                                left_power, right_power);
+
+                        uart_write_bytes(UART_PORT, "OK PWM\n", 7);
+                    }
+                    else
+                    {
+                        both_stop();
+                        last_motion_command_us = 0;
+
+                        ESP_LOGW(TAG, "PWM blocked - clearance or sensor error");
+
+                        uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
+                    }
+                }
             }
             // Test each ultrasonic sensor using the functions in hcsr04.c
             else if (strstr((char *)data, "SENSORS") != NULL)
@@ -101,7 +210,7 @@ void app_main(void)
                 both_stop();
                 last_motion_command_us = 0;
 
-                float distance//stores distance
+                float distance; //stores distance
                 esp_err_t result;//error status 
 
                 // Test front sensor

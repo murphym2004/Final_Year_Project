@@ -28,7 +28,7 @@ def send_command(command):
         if response:
             print("Received:", response)
 
-        if response == "PONG" or response.startswith("OK"):
+        if response == "PONG" or response.startswith(("OK", "ERR")):
             return
 
     print("No command response received")
@@ -36,9 +36,23 @@ def send_command(command):
 
 # Test roaming repeatedly with a half-second delay after each command
 try:
-    while True:
-        send_command("SENSORS")
-        time.sleep(1)
+    send_command("PING")
+    time.sleep(1)
+
+    send_command("PWM:75,85")
+    time.sleep(1)
+
+    send_command("PWM:85,85")
+    time.sleep(1)
+
+    send_command("PWM:85,45")
+    time.sleep(1)
+
+    send_command("PWM:120,50")
+    time.sleep(1)
+
+    send_command("PWM:abc,85")
+    time.sleep(1)
 
 except KeyboardInterrupt:
     print("Stopping test")

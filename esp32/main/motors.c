@@ -44,7 +44,12 @@ static void drive_tracks(int motor1_reverse, int motor2_reverse,
     motor_power(LEDC_CHANNEL_0, motor1_power);//turns motors back on
     motor_power(LEDC_CHANNEL_1, motor2_power);
 }
-
+// Drive both tracks forward using individual PWM values
+void drive_forward_pwm(unsigned left_power,
+                       unsigned right_power)
+{
+    drive_tracks(0, 0, left_power, right_power);
+}
 void motor_gpio_init(void)//function to initialize the GPIO pins for motor control
 {
     track1_direction = track2_direction = -1;//no direction set yet
