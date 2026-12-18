@@ -13,8 +13,7 @@
 // Serial settings used to communicate with main.py and serialM.py on the Pi
 #define UART_PORT UART_NUM_0
 #define BUFFER_SIZE 128
-// Distance limits for follow-me movement and command timeout
-#define FOLLOW_DISTANCE_CM 50.0f
+#define FOLLOW_DISTANCE_CM 120.0f
 #define SIDE_STOP_DISTANCE_CM 25.0f
 #define COMMAND_TIMEOUT_US 1000000LL
 // Distance limits and reverse timing used in the ROAM block below
