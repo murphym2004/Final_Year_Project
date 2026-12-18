@@ -13,16 +13,17 @@
 // Serial settings used to communicate with main.py and serialM.py on the Pi
 #define UART_PORT UART_NUM_0
 #define BUFFER_SIZE 128
-#define FOLLOW_DISTANCE_CM 0.0f
+#define FOLLOW_DISTANCE_CM 120.0f
 #define SIDE_STOP_DISTANCE_CM 25.0f
 #define COMMAND_TIMEOUT_US 1000000LL
 // Distance limits and reverse timing used in the ROAM block below
 #define ROAM_FRONT_DISTANCE_CM 50.0f
-#define ROAM_PIVOT_CLEARANCE_CM 40.0f
+#define ROAM_PIVOT_CLEARANCE_CM 28.0f
 #define ROAM_MIN_FRONT_CM 20.0f
-#define ROAM_SIDE_DISTANCE_CM 40.0f
+#define ROAM_SIDE_DISTANCE_CM 50.0f
 #define ROAM_REVERSE_DISTANCE_CM 35.0f
-#define ROAM_REVERSE_TIME_MS 200
+#define ROAM_REVERSE_TIME_MS 600
+#define ROAM_STEER_MIN_CM 25.0f
 static const char *TAG = "PI_COMM";
 
 void app_main(void)
@@ -62,6 +63,7 @@ void app_main(void)
 
     int64_t last_motion_command_us = 0;
     int roam_reverse_used = 0;
+    int roam_turn_direction = 0;
 
     while (1)
     {
@@ -121,7 +123,11 @@ void app_main(void)
         {
 
             ESP_LOGI(TAG, "Received: %s", data);
-
+            // Reset the turning direction when leaving ROAM
+            if (strcmp((char *)data, "ROAM") != 0)
+            {
+                roam_turn_direction = 0;
+            }
             // Check connection or stop the robot when requested by the Pi
             if (strstr((char *)data, "PING") != NULL)
             {
@@ -174,7 +180,7 @@ void app_main(void)
                                 left_distance_cm, esp_err_to_name(left_result),
                                 right_distance_cm, esp_err_to_name(right_result));
 
-                                
+
                     // Check sensor readings and available clearance
                     if (front_result == ESP_OK &&
                         left_result == ESP_OK &&
@@ -246,9 +252,9 @@ void app_main(void)
             // Roam when requested by main.py on the Pi
             else if (strstr((char *)data, "ROAM") != NULL)
             {
-                float front_distance_cm;
-                float left_distance_cm;
-                float right_distance_cm;
+                float front_distance_cm = 0;
+                float left_distance_cm = 0;
+                float right_distance_cm = 0;
 
                 // Read all three ultrasonic sensors
                 esp_err_t front_result = hcsr04_read_cm(&front_distance_cm);
@@ -260,6 +266,31 @@ void app_main(void)
                 vTaskDelay(pdMS_TO_TICKS(60));
 
                 esp_err_t right_result = hcsr04_read_right_cm(&right_distance_cm);
+                // Retry the sensor readings once if an error occurred
+                if (front_result != ESP_OK ||
+                    left_result != ESP_OK ||
+                    right_result != ESP_OK)
+                {
+                    both_stop();
+                    last_motion_command_us = 0;
+
+                    ESP_LOGW(TAG, "ROAM: Retrying sensor readings");
+
+                    vTaskDelay(pdMS_TO_TICKS(60));
+                    front_result = hcsr04_read_cm(&front_distance_cm);
+
+                    vTaskDelay(pdMS_TO_TICKS(60));
+                    left_result = hcsr04_read_left_cm(&left_distance_cm);
+
+                    vTaskDelay(pdMS_TO_TICKS(60));
+                    right_result = hcsr04_read_right_cm(&right_distance_cm);
+                }
+                ESP_LOGI(TAG,
+                "ROAM sensors: Front %.1f (%s), Left %.1f (%s), Right %.1f (%s), Reverse used: %d",
+                front_distance_cm, esp_err_to_name(front_result),
+                left_distance_cm, esp_err_to_name(left_result),
+                right_distance_cm, esp_err_to_name(right_result),
+                roam_reverse_used);
 
                 // Stop if any sensor reading fails
                 if (front_result != ESP_OK ||
@@ -284,36 +315,74 @@ void app_main(void)
                         right_distance_cm > ROAM_SIDE_DISTANCE_CM)
                     {
                         roam_reverse_used = 0;
+                        roam_turn_direction = 0;
                     }
                     // Front obstacle
-                    if (front_distance_cm <= ROAM_FRONT_DISTANCE_CM)
+                    // Recover from a front obstacle or narrowing passage
+                    if (front_distance_cm <= ROAM_FRONT_DISTANCE_CM ||
+                        (left_distance_cm <= ROAM_SIDE_DISTANCE_CM &&
+                        right_distance_cm <= ROAM_SIDE_DISTANCE_CM))
                     {
                         both_stop();
                         last_motion_command_us = 0;
 
-                        // Pivot towards the clearer side if there is enough turning space
+                        // Check if there is enough clearance to pivot
                         if (front_distance_cm > ROAM_MIN_FRONT_CM &&
                             left_distance_cm > ROAM_PIVOT_CLEARANCE_CM &&
                             right_distance_cm > ROAM_PIVOT_CLEARANCE_CM)
                         {
-                            if (left_distance_cm >= right_distance_cm)
+                            // Select a turning direction
+                            if (roam_turn_direction == 0)
+                            {
+                                if (left_distance_cm >= right_distance_cm)
+                                    roam_turn_direction = 1;
+                                else
+                                    roam_turn_direction = 2;
+                            }
+
+                            // Continue pivoting in the selected direction
+                            if (roam_turn_direction == 1)
                             {
                                 turn_left();
-                                ESP_LOGI(TAG, "ROAM: Pivot left");
+                                ESP_LOGI(TAG, "ROAM: Recovery pivot left");
                             }
                             else
                             {
                                 turn_right();
-                                ESP_LOGI(TAG, "ROAM: Pivot right");
+                                ESP_LOGI(TAG, "ROAM: Recovery pivot right");
                             }
 
-                            // Short correction before checking again
+                            // Stop before taking the next sensor readings
                             vTaskDelay(pdMS_TO_TICKS(100));
                             both_stop();
                         }
+                       // Use a short steering movement if a pivot is restricted
+                        else if (front_distance_cm > ROAM_FRONT_DISTANCE_CM &&
+                                left_distance_cm > ROAM_STEER_MIN_CM &&
+                                right_distance_cm > ROAM_STEER_MIN_CM &&
+                                (left_distance_cm > ROAM_PIVOT_CLEARANCE_CM ||
+                                right_distance_cm > ROAM_PIVOT_CLEARANCE_CM))
+                        {
+                            roam_turn_direction = 0;
+
+                            if (left_distance_cm > right_distance_cm)
+                            {
+                                steer_left();
+                                ESP_LOGI(TAG, "ROAM: Recovery steer left");
+                            }
+                            else
+                            {
+                                steer_right();
+                                ESP_LOGI(TAG, "ROAM: Recovery steer right");
+                            }
+
+                            vTaskDelay(pdMS_TO_TICKS(100));
+                            both_stop();
+                            last_motion_command_us = 0;
+                        }
                         else
                         {
-                            // Allow one short reverse attempt when too close to the obstacle
+                            // Allow one short reverse attempt
                             if (!roam_reverse_used &&
                                 front_distance_cm <= ROAM_REVERSE_DISTANCE_CM)
                             {
@@ -333,16 +402,7 @@ void app_main(void)
                                 ESP_LOGW(TAG, "ROAM: Insufficient turning clearance");
                             }
                         }
-                    }
-
-                    // Both sides blocked
-                    else if (left_distance_cm <= ROAM_SIDE_DISTANCE_CM &&
-                             right_distance_cm <= ROAM_SIDE_DISTANCE_CM)
-                    {
-                        both_stop();
-                        last_motion_command_us = 0;
-                    }
-
+                        }
                     // Wall on the left - steer right
                     else if (left_distance_cm <= ROAM_SIDE_DISTANCE_CM)
                     {

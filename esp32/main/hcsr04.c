@@ -11,6 +11,8 @@
 #define leftECHO_PIN GPIO_NUM_5
 #define rightTRIG_PIN GPIO_NUM_4 //right is purple wire
 #define rightECHO_PIN GPIO_NUM_16
+#define HCSR04_MIN_CM 2.0f
+#define HCSR04_MAX_CM 400.0f
 
     // Maximum time to wait for each echo transition (30 ms)
     #define TIMEOUT_US 30000
@@ -49,6 +51,7 @@ esp_err_t hcsr04_init(void)
 esp_err_t hcsr04_read_cm(float *distance_cm)
 {
     if (distance_cm == NULL) return ESP_ERR_INVALID_ARG;
+    *distance_cm = 0.0f;
     if (!initialized) return ESP_ERR_INVALID_STATE;
     if (gpio_get_level(ECHO_PIN)) return ESP_ERR_INVALID_STATE;
 
@@ -69,7 +72,18 @@ esp_err_t hcsr04_read_cm(float *distance_cm)
         if (esp_timer_get_time() - start >= TIMEOUT_US) return ESP_ERR_TIMEOUT;
     }
     // Round-trip sound travel time, converted to centimetres.
-    *distance_cm = (esp_timer_get_time() - start) * 0.0343f / 2.0f;
+    float measured_distance_cm =
+    (esp_timer_get_time() - start) * 0.0343f / 2.0f;
+
+    // Reject measurements outside the sensor's specified range
+    if (measured_distance_cm < HCSR04_MIN_CM ||
+        measured_distance_cm > HCSR04_MAX_CM)
+    {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    *distance_cm = measured_distance_cm;
+
     return ESP_OK;
 }
 
@@ -77,6 +91,7 @@ esp_err_t hcsr04_read_cm(float *distance_cm)
 esp_err_t hcsr04_read_left_cm(float *distance_cm)
 {
     if (distance_cm == NULL) return ESP_ERR_INVALID_ARG;
+    *distance_cm = 0.0f;
     if (!initialized) return ESP_ERR_INVALID_STATE;
     if (gpio_get_level(leftECHO_PIN)) return ESP_ERR_INVALID_STATE;
 
@@ -95,7 +110,18 @@ esp_err_t hcsr04_read_left_cm(float *distance_cm)
         if (esp_timer_get_time() - start >= TIMEOUT_US) return ESP_ERR_TIMEOUT;
     }
     // Round-trip sound travel time, converted to centimetres.
-    *distance_cm = (esp_timer_get_time() - start) * 0.0343f / 2.0f;
+    float measured_distance_cm =
+    (esp_timer_get_time() - start) * 0.0343f / 2.0f;
+
+// Reject measurements outside the sensor's specified range
+    if (measured_distance_cm < HCSR04_MIN_CM ||
+        measured_distance_cm > HCSR04_MAX_CM)
+    {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    *distance_cm = measured_distance_cm;
+
     return ESP_OK;
 }
 
@@ -103,6 +129,7 @@ esp_err_t hcsr04_read_left_cm(float *distance_cm)
 esp_err_t hcsr04_read_right_cm(float *distance_cm)
 {
     if (distance_cm == NULL) return ESP_ERR_INVALID_ARG;
+    *distance_cm = 0.0f;
     if (!initialized) return ESP_ERR_INVALID_STATE;
     if (gpio_get_level(rightECHO_PIN)) return ESP_ERR_INVALID_STATE;
 
@@ -121,6 +148,17 @@ esp_err_t hcsr04_read_right_cm(float *distance_cm)
         if (esp_timer_get_time() - start >= TIMEOUT_US) return ESP_ERR_TIMEOUT;
     }
     // Round-trip sound travel time, converted to centimetres.
-    *distance_cm = (esp_timer_get_time() - start) * 0.0343f / 2.0f;
+    float measured_distance_cm =
+    (esp_timer_get_time() - start) * 0.0343f / 2.0f;
+
+    // Reject measurements outside the sensor's specified range
+    if (measured_distance_cm < HCSR04_MIN_CM ||
+        measured_distance_cm > HCSR04_MAX_CM)
+    {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    *distance_cm = measured_distance_cm;
+
     return ESP_OK;
 }
