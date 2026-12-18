@@ -37,6 +37,9 @@ last_command_time = 0
 # Used to decide when to roam if the person is lost
 last_seen_time = None
 PERSON_LOST_TIMEOUT = 1.0# 1 sec wait to stop unnesacery switching between follow and roam
+# Proportional movement settings
+BASE_POWER = 85
+KP = 0.5
 
 # Sends movement commands to MotorTest.c on the ESP32
 def send_command(command):
@@ -55,6 +58,7 @@ def send_command(command):
     # updated variable for next command
     last_command = command
     last_command_time = current_time
+  
 
 while True:
     frame = cap.capture_array()# captures 1 frames a a numpy array
@@ -106,6 +110,30 @@ while True:
             print("Frame centre:", frame_centre_x)
             print("Person position:", person_position)
 
+            # Calculate proportional steering correction
+            error = person_centre_x - frame_centre_x
+
+            if abs(error) <= dead_zone:
+                correction = 0
+            elif error > dead_zone:
+                correction = KP * (error - dead_zone)
+            else:
+                correction = KP * (error + dead_zone)
+
+            left_power = BASE_POWER
+            right_power = BASE_POWER
+
+            if correction < 0:
+                left_power += correction
+            else:
+                right_power -= correction
+
+            # Limit motor power between 0 and 100
+            left_power = max(0, min(100, round(left_power)))
+            right_power = max(0, min(100, round(right_power)))
+
+            print("Left power:", left_power)
+            print("Right power:", right_power)
             # Calculate width-to-height ratio to check if the box is wider than tall
             if height > 0:# checks the height value 
                 aspect_ratio = width / height
