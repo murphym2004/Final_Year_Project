@@ -18,6 +18,9 @@ void motor2_reverse(void);
 void motor2_stop(void);
 
 void both_forward(void);
+void both_forward(void);
+
+void drive_forward_pwm(unsigned left_power, unsigned right_power);
 void both_reverse(void);
 void both_stop(void);
 

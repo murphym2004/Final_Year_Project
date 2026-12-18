@@ -46,7 +46,12 @@ def send_command(command):
     global last_command, last_command_time
 
     current_time = time.monotonic()
-
+    # Limit consecutive PWM commands
+    if command.startswith("PWM:") and last_command:
+        if last_command.startswith("PWM:"):
+            if current_time - last_command_time < 0.35:
+                return
+                
     # Avoid sending the same command again within 0.25 seconds 
     if command == last_command:
         if current_time - last_command_time < 0.25:
@@ -211,15 +216,7 @@ while True:
         send_command("STOP")
 
     elif person_detected:
-        if person_position == "LEFT":
-
-            send_command("LEFT")
-
-        elif person_position == "RIGHT":
-            send_command("RIGHT")
-
-        elif person_position == "CENTRE":
-            send_command("FORWARD")
+        send_command(f"PWM:{left_power},{right_power}")
 
     # Roam if no person has been seen or the person has been lost for 1 second
     elif last_seen_time is None:
@@ -234,7 +231,11 @@ while True:
     # Display the camera feed and exit when Q is pressed
     cv2.imshow("YOLO Camera", annotated_frame)
 
-
+    # Display feedback received from ESP32
+    if esp32.in_waiting:
+        print(esp32.read(esp32.in_waiting)
+            .decode(errors="ignore"), end="")
+            
     if cv2.waitKey(1) & 0xFF == ord('q'):
         break
 
