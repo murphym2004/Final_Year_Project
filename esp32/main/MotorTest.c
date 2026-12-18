@@ -10,11 +10,13 @@
 #include "motors.h"
 #include "hcsr04.h"
 
+// Serial settings used to communicate with main.py and serialM.py on the Pi
 #define UART_PORT UART_NUM_0
 #define BUFFER_SIZE 128
 #define FOLLOW_DISTANCE_CM 120.0f
 #define SIDE_STOP_DISTANCE_CM 25.0f
 #define COMMAND_TIMEOUT_US 1000000LL
+// Distance limits and reverse timing used in the ROAM block below
 #define ROAM_FRONT_DISTANCE_CM 50.0f
 #define ROAM_PIVOT_CLEARANCE_CM 40.0f
 #define ROAM_MIN_FRONT_CM 20.0f
@@ -25,11 +27,13 @@ static const char *TAG = "PI_COMM";
 
 void app_main(void)
 {
+    // Initialise motors (motors.c) and ultrasonic sensors (hcsr04.c)
     motor_gpio_init();
     both_stop();
 
-    ESP_ERROR_CHECK(hcsr04_init());
+    ESP_ERROR_CHECK(hcsr04_init());//checks config for errors
 
+    // Set up UART to match the Raspberry Pi serial settings
     uart_config_t uart_config = {
         .baud_rate = 115200,
         .data_bits = UART_DATA_8_BITS,
@@ -37,7 +41,7 @@ void app_main(void)
         .stop_bits = UART_STOP_BITS_1,
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT};
-
+//checks if uart config is succesfull
     ESP_ERROR_CHECK(uart_param_config(UART_PORT, &uart_config));
 
     ESP_ERROR_CHECK(
@@ -57,12 +61,14 @@ void app_main(void)
 
     while (1)
     {
+        // Read incoming commands from the Pi
         int length = uart_read_bytes(
             UART_PORT,
             data,
-            BUFFER_SIZE - 1,
-            pdMS_TO_TICKS(100));
+            BUFFER_SIZE - 1,//reads 127 bytes
+            pdMS_TO_TICKS(100));//100 ms to wait for incoming data
 
+        // Stop if no movement command has refreshed the timer for 1 second
         if (last_motion_command_us != 0 &&
             esp_timer_get_time() - last_motion_command_us >= COMMAND_TIMEOUT_US)
         {
@@ -73,10 +79,12 @@ void app_main(void)
         }
         if (length > 0)
         {
+            // Terminate the received data so it can be checked for commands
             data[length] = '\0';
 
             ESP_LOGI(TAG, "Received: %s", data);
 
+            // Check connection or stop the robot when requested by the Pi
             if (strstr((char *)data, "PING") != NULL)
             {
                 uart_write_bytes(UART_PORT, "PONG\n", 5);
@@ -87,16 +95,17 @@ void app_main(void)
                 last_motion_command_us = 0;
                 uart_write_bytes(UART_PORT, "OK STOP\n", 8);
             }
+            // Test each ultrasonic sensor using the functions in hcsr04.c
             else if (strstr((char *)data, "SENSORS") != NULL)
             {
                 both_stop();
                 last_motion_command_us = 0;
 
-                float distance;
-                esp_err_t result;
+                float distance//stores distance
+                esp_err_t result;//error status 
 
                 // Test front sensor
-                result = hcsr04_read_cm(&distance);
+                result = hcsr04_read_cm(&distance);//result stores error status//&distance -memory address
 
                 if (result == ESP_OK)
                     ESP_LOGI(TAG, "FRONT: %.1f cm", distance);
@@ -125,6 +134,7 @@ void app_main(void)
 
                 uart_write_bytes(UART_PORT, "OK SENSORS\n", 11);
             }
+            // Roam when requested by main.py on the Pi
             else if (strstr((char *)data, "ROAM") != NULL)
             {
                 float front_distance_cm;
@@ -172,6 +182,7 @@ void app_main(void)
                         both_stop();
                         last_motion_command_us = 0;
 
+                        // Pivot towards the clearer side if there is enough turning space
                         if (front_distance_cm > ROAM_MIN_FRONT_CM &&
                             left_distance_cm > ROAM_PIVOT_CLEARANCE_CM &&
                             right_distance_cm > ROAM_PIVOT_CLEARANCE_CM)
@@ -193,6 +204,7 @@ void app_main(void)
                         }
                         else
                         {
+                            // Allow one short reverse attempt when too close to the obstacle
                             if (!roam_reverse_used &&
                                 front_distance_cm <= ROAM_REVERSE_DISTANCE_CM)
                             {
@@ -214,7 +226,6 @@ void app_main(void)
                         }
                     }
 
-                    // Both sides blocked
                     // Both sides blocked
                     else if (left_distance_cm <= ROAM_SIDE_DISTANCE_CM &&
                              right_distance_cm <= ROAM_SIDE_DISTANCE_CM)
@@ -253,6 +264,7 @@ void app_main(void)
                     uart_write_bytes(UART_PORT, "OK ROAM\n", 8);
                 }
             }
+            // Follow forward only if the front sensor shows enough distance
             else if (strstr((char *)data, "FORWARD") != NULL)
             {
                 float front_distance_cm;
@@ -290,6 +302,7 @@ void app_main(void)
                 uart_write_bytes(UART_PORT, "OK REVERSE\n", 11);
                 last_motion_command_us = esp_timer_get_time();
             }
+            // Follow-me steering uses motors.c and checks the sensor on the turning side
             else if (strstr((char *)data, "LEFT") != NULL)
             {
                 float left_distance_cm;
@@ -311,6 +324,7 @@ void app_main(void)
                     uart_write_bytes(UART_PORT, "OK HOLD\n", 8);
                 }
             }
+            // Check the right side before steering towards the person
             else if (strstr((char *)data, "RIGHT") != NULL)
             {
                 float right_distance_cm;

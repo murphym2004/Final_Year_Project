@@ -2,20 +2,24 @@ import serial
 import time
 
 
+# Opens the serial connection to the ESP32 using the same baud rate as MotorTest.c
 esp32 = serial.Serial(
     '/dev/ttyUSB0',
     115200,
     timeout=1
 )
 
+# Wait for the ESP32 serial connection to establish
 time.sleep(2)
 
 
+# Sends a test command to MotorTest.c and checks for a response
 def send_command(command):
     print(f"Sending: {command}")
 
     esp32.write((command + '\n').encode())
 
+    # Allow up to 2 seconds to receive a command response
     end_time = time.time() + 2
 
     while time.time() < end_time:
@@ -30,6 +34,7 @@ def send_command(command):
     print("No command response received")
 
 
+# Test roaming repeatedly with a half-second delay after each command
 try:
     while True:
         send_command("SENSORS")
@@ -38,6 +43,7 @@ try:
 except KeyboardInterrupt:
     print("Stopping test")
 
+# Stop the robot and close serial when the test ends
 finally:
     send_command("STOP")
     esp32.close()
