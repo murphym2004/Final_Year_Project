@@ -36,23 +36,9 @@ def send_command(command):
 
 # Test roaming repeatedly with a half-second delay after each command
 try:
-    send_command("PING")
-    time.sleep(1)
-
-    send_command("PWM:75,85")
-    time.sleep(1)
-
-    send_command("PWM:85,85")
-    time.sleep(1)
-
-    send_command("PWM:85,45")
-    time.sleep(1)
-
-    send_command("PWM:120,50")
-    time.sleep(1)
-
-    send_command("PWM:abc,85")
-    time.sleep(1)
+    while True:
+        send_command("ROAM")
+        time.sleep(0.5)
 
 except KeyboardInterrupt:
     print("Stopping test")
