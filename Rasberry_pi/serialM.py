@@ -32,8 +32,8 @@ def send_command(command):
 
 try:
     while True:
-        send_command("ROAM")
-        time.sleep(0.5)
+        send_command("SENSORS")
+        time.sleep(1)
 
 except KeyboardInterrupt:
     print("Stopping test")
